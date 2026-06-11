@@ -317,6 +317,10 @@ python main.py crawler --mode scrape --keyword "persib" -o results.json --pretty
 python main.py crawler --mode scrape --type user-posts --unique-id "@persib" \
     --cookies "cf_clearance=XXX; current_language=en" --count 10
 
+# === User-story (requires Cloudflare cookies) ===
+python main.py crawler --mode scrape --type user-story --unique-id "@zavann_d" \
+    --cookies "cf_clearance=XXX; current_language=en" --count 10
+
 # === Full pipeline ===
 python main.py crawler --mode full --keyword "persib" -d kafka -o tiktok.posts.raw
 
@@ -325,35 +329,8 @@ python main.py crawler --mode full --keyword "persib" -d elasticsearch -o tiktok
 
 # === Full pipeline: crawl -> file ===
 python main.py crawler --mode full --keyword "persib" -d file -o ./output.json
-
-# === Verify data landed ===
-docker exec kafka kafka-console-consumer --bootstrap-server localhost:9092 \
-    --topic tiktok.posts.raw --from-beginning --max-messages 1
-curl http://localhost:9200/tiktok_posts/_count
+python main.py crawler --mode full --keyword "persib" -d std
 ```
-
-### Run the lakehouse (medallion pipeline)
-
-```bash
-# 1. Start the stack (skip ES/Kibana if RAM is tight)
-docker compose -f source/deployment/compose.yaml up -d zookeeper kafka minio minio-init postgres bronze airflow
-
-# 2. Feed it: crawl into Kafka
-cd source && python main.py crawler --mode full --keyword "persib" -d kafka -o tiktok.posts.raw && cd ..
-
-# 3. Bronze lands automatically (streaming, ~30s trigger). Transform to silver+gold:
-docker compose -f source/deployment/compose.yaml exec airflow airflow dags test medallion_hourly
-
-# 4. Inspect the results
-docker exec postgres psql -U gold -d gold -c "select * from gold.daily_hashtag_trends order by total_engagement desc limit 10;"
-```
-
-- MinIO console: http://localhost:9001 (minioadmin/minioadmin) — browse bronze Delta + silver Parquet
-- Airflow UI: http://localhost:8080 (admin/admin) — `medallion_hourly` DAG
-
-These credentials (MinIO `minioadmin`, Postgres `gold`, Airflow `admin`) are local-dev defaults — override them via env vars before using this stack anywhere beyond local development.
-
-The `medallion_hourly` DAG is paused by default (no example DAGs loaded, but schedules don't run until unpaused). The `dags test` command above runs a single manual pass regardless of pause state. To let it run hourly, unpause it: `docker compose -f source/deployment/compose.yaml exec airflow airflow dags unpause medallion_hourly`.
 
 ---
 

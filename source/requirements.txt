@@ -4,7 +4,11 @@ aiokafka>=0.8.0
 httpx>=0.24.0
 pyyaml>=6.0
 requests>=2.28.0
+<<<<<<< HEAD
 kafka-python==2.2.13
+=======
+kafka-python>=2.0.2
+>>>>>>> a6f0021 (chore: sync requirements, remove reference txt files, update README)
 
 # Testing
 pytest>=7.0.0
