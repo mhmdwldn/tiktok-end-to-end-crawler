@@ -7,7 +7,7 @@
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Pydantic](https://img.shields.io/badge/pydantic-v2-e92063.svg)](https://docs.pydantic.dev/latest/)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-51_py_%2B_1_spark_%2B_11_dbt-green.svg)]()
+[![Tests](https://img.shields.io/badge/tests-47_passed-green.svg)]()
 
 </div>
 
@@ -167,41 +167,7 @@ tiktok-end-to-end-crawler/
         ├── test_tiktok_api.py         #   8 tests
         ├── test_output_drivers.py     #   6 tests
         ├── test_controllers.py        #   6 tests
-        ├── test_user_posts.py         #   8 tests
-        └── test_user_story.py         #   4 tests (NEW)
-
-pipeline/                               # Medallion lakehouse (bronze/silver/gold)
-├── bronze/
-│   ├── Dockerfile                     #   bitnamilegacy/spark:3.5 + pytest
-│   ├── bronze_job.py                  #   Spark Structured Streaming: Kafka -> Delta Lake (MinIO)
-│   ├── transform.py                   #   Raw JSON -> bronze row transform logic
-│   ├── conftest.py                    #   Shared pytest fixtures (SparkSession)
-│   └── test_transform.py              #   Unit tests for bronze transform
-│
-├── dbt/
-│   ├── dbt_project.yml                #   dbt project config (DuckDB adapter)
-│   ├── profiles.yml                   #   DuckDB profile (S3/MinIO + postgres attach)
-│   ├── macros/
-│   │   └── generate_schema_name.sql   #   Custom schema-naming macro
-│   ├── seeds/
-│   │   └── seed_bronze_sample.csv     #   Sample bronze rows for local/dev seeding
-│   └── models/
-│       ├── staging/
-│       │   └── stg_tiktok_posts.sql   #   Reads bronze Delta via DuckDB
-│       ├── silver/
-│       │   ├── silver_tiktok_posts.sql#   Deduped, typed, flattened posts
-│       │   ├── silver_rejects.sql     #   Quarantined bad rows
-│       │   └── schema.yml             #   Silver tests & column docs
-│       └── gold/
-│           ├── daily_hashtag_trends.sql
-│           ├── top_creators.sql
-│           ├── post_engagement_daily.sql
-│           └── schema.yml             #   Gold tests & column docs
-│
-└── airflow/
-    ├── Dockerfile                     #   Airflow standalone image
-    └── dags/
-        └── medallion_hourly.py        #   Hourly DAG: dbt run -> dbt test (paused by default)
+        └── test_user_posts.py         #   8 tests (NEW)
 ```
 
 ---
@@ -351,11 +317,7 @@ python main.py crawler --mode scrape --keyword "persib" -o results.json --pretty
 python main.py crawler --mode scrape --type user-posts --unique-id "@persib" \
     --cookies "cf_clearance=XXX; current_language=en" --count 10
 
-# === User-story (requires Cloudflare cookies) ===
-python main.py crawler --mode scrape --type user-story --unique-id "@zavann_d" \
-    --cookies "cf_clearance=XXX; current_language=en" --count 10
-
-# === Full pipeline: crawl -> Kafka ===
+# === Full pipeline ===
 python main.py crawler --mode full --keyword "persib" -d kafka -o tiktok.posts.raw
 
 # === Full pipeline: crawl -> Elasticsearch ===
@@ -802,33 +764,8 @@ python -m pytest tests/ --cov=. --cov-report=term-missing
 ├── test_tiktok_api.py        8 tests   — HTTP mock, pagination, cursor, headers
 ├── test_output_drivers.py    6 tests   — factory, std, file drivers
 ├── test_controllers.py       6 tests   — scrape_to_json, handler + output
-├── test_user_posts.py        8 tests   — schema, controller, unique_id normalization
-└── test_user_story.py        4 tests   — controller, unique_id, handler output
+└── test_user_posts.py        8 tests   — schema, controller, unique_id normalization
 ```
-
-### Bronze (Spark) unit tests
-
-```bash
-docker compose -f source/deployment/compose.yaml run --rm bronze python -m pytest /app/test_transform.py -v
-```
-
-1 test covering the bronze transform logic.
-
-### dbt tests (silver + gold)
-
-Run against the seed fixture (deterministic, no crawler/Kafka/Spark needed):
-
-```bash
-docker compose -f source/deployment/compose.yaml run --rm airflow bash -c "cd /opt/dbt && dbt seed && dbt run --vars 'use_seed: true' && dbt test --vars 'use_seed: true'"
-```
-
-Or against real data landed by the crawler → bronze pipeline:
-
-```bash
-docker compose -f source/deployment/compose.yaml run --rm airflow bash -c "cd /opt/dbt && dbt run && dbt test"
-```
-
-11 tests across silver + gold schemas (not_null, unique, accepted_values).
 
 ---
 
