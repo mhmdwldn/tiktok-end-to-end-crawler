@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: daily_hashtag_trends
+    columns:
+      - name: hashtag
+        tests:
+          - not_null
+      - name: post_date
+        tests:
+          - not_null
+  - name: top_creators
+    columns:
+      - name: author_unique_id
+        tests:
+          - not_null
+          - unique
+  - name: post_engagement_daily
+    columns:
+      - name: video_id
+        tests:
+          - not_null
+          - unique

@@ -12,6 +12,10 @@ models:
       +materialized: view
     silver:
       +materialized: external
+    gold:
+      +materialized: table
+      +database: pg
+      +schema: gold
 
 seeds:
   tiktok_lakehouse:
