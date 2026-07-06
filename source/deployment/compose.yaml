@@ -96,6 +96,31 @@ services:
     networks:
       - kafka-net
 
+  bronze:
+    build: ../../pipeline/bronze
+    container_name: bronze
+    depends_on:
+      - kafka
+      - minio-init
+    environment:
+      LAKE_S3_ENDPOINT: http://minio:9000
+      LAKE_S3_ACCESS_KEY: minioadmin
+      LAKE_S3_SECRET_KEY: minioadmin
+      LAKE_KAFKA_BOOTSTRAP: kafka:29092
+      LAKE_KAFKA_TOPIC: tiktok.posts.raw
+      LAKE_BRONZE_PATH: s3a://lake/bronze/tiktok_posts
+      LAKE_CHECKPOINT_PATH: s3a://lake/_checkpoints/bronze_tiktok_posts
+    volumes:
+      - ../../pipeline/bronze:/app
+      - ivy-cache:/opt/bitnami/spark/.ivy2
+    command: >
+      spark-submit
+      --packages io.delta:delta-spark_2.12:3.2.0,org.apache.hadoop:hadoop-aws:3.3.4,org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.1
+      --conf spark.jars.ivy=/opt/bitnami/spark/.ivy2
+      /app/bronze_job.py
+    networks:
+      - kafka-net
+
 networks:
   kafka-net:
     driver: bridge
