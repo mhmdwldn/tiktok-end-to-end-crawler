@@ -100,6 +100,9 @@ services:
   bronze:
     build: ../../pipeline/bronze
     container_name: bronze
+    restart: unless-stopped
+    # root: lets uid-independent writes to the ivy-cache volume (local dev only)
+    user: root
     depends_on:
       - kafka
       - minio-init
@@ -153,12 +156,8 @@ networks:
     driver: bridge
 
 volumes:
-<<<<<<< HEAD
-  es-data:
-=======
   es-data:
   minio-data:
   pg-data:
   ivy-cache:
   airflow-data:
->>>>>>> 66304ba (feat(silver): dbt+DuckDB models reading bronze Delta, writing Parquet to MinIO)
