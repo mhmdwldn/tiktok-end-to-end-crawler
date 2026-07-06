@@ -68,6 +68,8 @@ htmlcov/
 pipeline/dbt/target/
 pipeline/dbt/logs/
 pipeline/dbt/.user.yml
+pipeline/dbt/dbt_packages/
+*.duckdb
 
 # ============================================================================
 # OS
