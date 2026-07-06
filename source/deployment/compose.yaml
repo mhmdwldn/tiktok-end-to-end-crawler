@@ -25,6 +25,7 @@ services:
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
     networks:
       - kafka-net
 
@@ -99,6 +100,9 @@ services:
   bronze:
     build: ../../pipeline/bronze
     container_name: bronze
+    restart: unless-stopped
+    # root: lets uid-independent writes to the ivy-cache volume (local dev only)
+    user: root
     depends_on:
       - kafka
       - minio-init
