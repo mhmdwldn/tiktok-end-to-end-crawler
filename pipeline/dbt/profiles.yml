@@ -19,6 +19,6 @@ tiktok_lakehouse:
           url_style: path
       external_root: "s3://lake/silver"
       attach:
-        - path: "dbname=gold host=postgres port=5432 user=gold password=gold"
+        - path: "{{ env_var('GOLD_PG_DSN', 'dbname=gold host=postgres port=5432 user=gold password=gold') }}"
           type: postgres
           alias: pg

@@ -18,4 +18,5 @@ models:
         tests:
           - not_null
           - accepted_values:
-              values: ['invalid_json', 'missing_video_id']
+              arguments:
+                values: ['invalid_json', 'missing_video_id']
