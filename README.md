@@ -2,12 +2,12 @@
 
 <div align="center">
 
-**Config-driven, event-driven scraper pipeline for TikTok data**
+**End-to-end medallion lakehouse for TikTok data — crawler → Kafka → Spark/Delta bronze → dbt/DuckDB silver → Postgres gold, orchestrated by Airflow.**
 
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Pydantic](https://img.shields.io/badge/pydantic-v2-e92063.svg)](https://docs.pydantic.dev/latest/)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-51_passed-green.svg)]()
+[![Tests](https://img.shields.io/badge/tests-51_py_%2B_1_spark_%2B_11_dbt-green.svg)]()
 
 </div>
 
@@ -16,6 +16,7 @@
 ## Table of Contents
 
 - [Overview](#overview)
+- [Medallion Architecture](#medallion-architecture)
 - [Project Structure](#project-structure)
 - [Architecture](#architecture)
 - [Quick Start](#quick-start)
@@ -58,6 +59,45 @@ This project implements a **production-grade, config-driven scraper pipeline** f
 | **Fully async** | `asyncio` for HTTP; Kafka driver uses running event loop (no private loops) |
 | **Memory-efficient** | Scrape loop uses O(1) counter; only accumulates list when `--output-file` is set |
 | **Single serialization** | `model_dump_json()` -> string passed directly to drivers (no double encode) |
+
+---
+
+## Medallion Architecture
+
+```
+TikTok API ──▶ Crawler (this repo) ──▶ Kafka topic: tiktok.posts.raw
+                                            │
+                                            ▼
+                              ┌─────────────────────────────┐
+                              │ BRONZE — Spark Structured    │
+                              │ Streaming → Delta Lake       │
+                              │ s3a://lake/bronze/…  (MinIO) │
+                              │ raw JSON + ingest metadata   │
+                              └──────────────┬──────────────┘
+                                             ▼
+                              ┌─────────────────────────────┐
+                              │ SILVER — dbt + DuckDB        │
+                              │ dedup, flatten, typed        │
+                              │ s3://lake/silver/*.parquet   │
+                              │ bad rows → silver_rejects    │
+                              └──────────────┬──────────────┘
+                                             ▼
+                              ┌─────────────────────────────┐
+                              │ GOLD — dbt → Postgres        │
+                              │ daily_hashtag_trends         │
+                              │ top_creators                 │
+                              │ post_engagement_daily        │
+                              └─────────────────────────────┘
+                              Orchestration: Airflow (hourly dbt run → dbt test)
+```
+
+| Layer | Storage | Tech | Guarantees |
+|-------|---------|------|-----------|
+| Bronze | Delta Lake on MinIO (S3-compatible) | Spark Structured Streaming | Append-only, exactly-once (checkpointed), partitioned by ingest_date |
+| Silver | Parquet on MinIO | dbt + DuckDB | Deduped by video_id (latest wins), typed, rejects quarantined |
+| Gold | Postgres | dbt + DuckDB (postgres attach) | Small serving tables, dbt-tested |
+
+The S3 endpoint is config-driven (`LAKE_S3_*` env vars) — point it at MinIO (default), AWS S3, or any on-prem S3-compatible store without code changes.
 
 ---
 
@@ -129,6 +169,39 @@ tiktok-end-to-end-crawler/
         ├── test_controllers.py        #   6 tests
         ├── test_user_posts.py         #   8 tests
         └── test_user_story.py         #   4 tests (NEW)
+
+pipeline/                               # Medallion lakehouse (bronze/silver/gold)
+├── bronze/
+│   ├── Dockerfile                     #   bitnamilegacy/spark:3.5 + pytest
+│   ├── bronze_job.py                  #   Spark Structured Streaming: Kafka -> Delta Lake (MinIO)
+│   ├── transform.py                   #   Raw JSON -> bronze row transform logic
+│   ├── conftest.py                    #   Shared pytest fixtures (SparkSession)
+│   └── test_transform.py              #   Unit tests for bronze transform
+│
+├── dbt/
+│   ├── dbt_project.yml                #   dbt project config (DuckDB adapter)
+│   ├── profiles.yml                   #   DuckDB profile (S3/MinIO + postgres attach)
+│   ├── macros/
+│   │   └── generate_schema_name.sql   #   Custom schema-naming macro
+│   ├── seeds/
+│   │   └── seed_bronze_sample.csv     #   Sample bronze rows for local/dev seeding
+│   └── models/
+│       ├── staging/
+│       │   └── stg_tiktok_posts.sql   #   Reads bronze Delta via DuckDB
+│       ├── silver/
+│       │   ├── silver_tiktok_posts.sql#   Deduped, typed, flattened posts
+│       │   ├── silver_rejects.sql     #   Quarantined bad rows
+│       │   └── schema.yml             #   Silver tests & column docs
+│       └── gold/
+│           ├── daily_hashtag_trends.sql
+│           ├── top_creators.sql
+│           ├── post_engagement_daily.sql
+│           └── schema.yml             #   Gold tests & column docs
+│
+└── airflow/
+    ├── Dockerfile                     #   Airflow standalone image
+    └── dags/
+        └── medallion_hourly.py        #   Hourly DAG: dbt run -> dbt test (paused by default)
 ```
 
 ---
@@ -296,6 +369,29 @@ docker exec kafka kafka-console-consumer --bootstrap-server localhost:9092 \
     --topic tiktok.posts.raw --from-beginning --max-messages 1
 curl http://localhost:9200/tiktok_posts/_count
 ```
+
+### Run the lakehouse (medallion pipeline)
+
+```bash
+# 1. Start the stack (skip ES/Kibana if RAM is tight)
+docker compose -f source/deployment/compose.yaml up -d zookeeper kafka minio minio-init postgres bronze airflow
+
+# 2. Feed it: crawl into Kafka
+cd source && python main.py crawler --mode full --keyword "persib" -d kafka -o tiktok.posts.raw && cd ..
+
+# 3. Bronze lands automatically (streaming, ~30s trigger). Transform to silver+gold:
+docker compose -f source/deployment/compose.yaml exec airflow airflow dags test medallion_hourly
+
+# 4. Inspect the results
+docker exec postgres psql -U gold -d gold -c "select * from gold.daily_hashtag_trends order by total_engagement desc limit 10;"
+```
+
+- MinIO console: http://localhost:9001 (minioadmin/minioadmin) — browse bronze Delta + silver Parquet
+- Airflow UI: http://localhost:8080 (admin/admin) — `medallion_hourly` DAG
+
+These credentials (MinIO `minioadmin`, Postgres `gold`, Airflow `admin`) are local-dev defaults — override them via env vars before using this stack anywhere beyond local development.
+
+The `medallion_hourly` DAG is paused by default (no example DAGs loaded, but schedules don't run until unpaused). The `dags test` command above runs a single manual pass regardless of pause state. To let it run hourly, unpause it: `docker compose -f source/deployment/compose.yaml exec airflow airflow dags unpause medallion_hourly`.
 
 ---
 
@@ -709,6 +805,30 @@ python -m pytest tests/ --cov=. --cov-report=term-missing
 ├── test_user_posts.py        8 tests   — schema, controller, unique_id normalization
 └── test_user_story.py        4 tests   — controller, unique_id, handler output
 ```
+
+### Bronze (Spark) unit tests
+
+```bash
+docker compose -f source/deployment/compose.yaml run --rm bronze python -m pytest /app/test_transform.py -v
+```
+
+1 test covering the bronze transform logic.
+
+### dbt tests (silver + gold)
+
+Run against the seed fixture (deterministic, no crawler/Kafka/Spark needed):
+
+```bash
+docker compose -f source/deployment/compose.yaml run --rm airflow bash -c "cd /opt/dbt && dbt seed && dbt run --vars 'use_seed: true' && dbt test --vars 'use_seed: true'"
+```
+
+Or against real data landed by the crawler → bronze pipeline:
+
+```bash
+docker compose -f source/deployment/compose.yaml run --rm airflow bash -c "cd /opt/dbt && dbt run && dbt test"
+```
+
+11 tests across silver + gold schemas (not_null, unique, accepted_values).
 
 ---
 

@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: silver_tiktok_posts
+    description: Deduplicated, flattened TikTok posts (latest scrape per video_id).
+    columns:
+      - name: video_id
+        tests:
+          - not_null
+          - unique
+      - name: post_date
+        tests:
+          - not_null
+  - name: silver_rejects
+    description: Bronze rows that failed parsing — never silently dropped.
+    columns:
+      - name: reject_reason
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['invalid_json', 'missing_video_id']

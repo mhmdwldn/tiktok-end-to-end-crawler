@@ -63,6 +63,15 @@ htmlcov/
 *.local.yaml
 
 # ============================================================================
+# dbt (pipeline/dbt) — generated at run time inside the airflow container
+# ============================================================================
+pipeline/dbt/target/
+pipeline/dbt/logs/
+pipeline/dbt/.user.yml
+pipeline/dbt/dbt_packages/
+*.duckdb
+
+# ============================================================================
 # OS
 # ============================================================================
 .DS_Store
