@@ -19,10 +19,6 @@ tiktok_lakehouse:
           url_style: path
       external_root: "s3://lake/silver"
       attach:
-<<<<<<< HEAD
         - path: "{{ env_var('GOLD_PG_DSN', 'dbname=gold host=postgres port=5432 user=gold password=gold') }}"
-=======
-        - path: "dbname=gold host=postgres port=5432 user=gold password=gold"
->>>>>>> 66304ba (feat(silver): dbt+DuckDB models reading bronze Delta, writing Parquet to MinIO)
           type: postgres
           alias: pg

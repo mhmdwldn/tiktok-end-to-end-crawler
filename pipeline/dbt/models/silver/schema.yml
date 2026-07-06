@@ -18,9 +18,5 @@ models:
         tests:
           - not_null
           - accepted_values:
-<<<<<<< HEAD
               arguments:
                 values: ['invalid_json', 'missing_video_id']
-=======
-              values: ['invalid_json', 'missing_video_id']
->>>>>>> 66304ba (feat(silver): dbt+DuckDB models reading bronze Delta, writing Parquet to MinIO)
