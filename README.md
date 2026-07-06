@@ -167,7 +167,41 @@ tiktok-end-to-end-crawler/
         ├── test_tiktok_api.py         #   8 tests
         ├── test_output_drivers.py     #   6 tests
         ├── test_controllers.py        #   6 tests
-        └── test_user_posts.py         #   8 tests (NEW)
+        ├── test_user_posts.py         #   8 tests
+        └── test_user_story.py         #   4 tests (NEW)
+
+pipeline/                               # Medallion lakehouse (bronze/silver/gold)
+├── bronze/
+│   ├── Dockerfile                     #   bitnamilegacy/spark:3.5 + pytest
+│   ├── bronze_job.py                  #   Spark Structured Streaming: Kafka -> Delta Lake (MinIO)
+│   ├── transform.py                   #   Raw JSON -> bronze row transform logic
+│   ├── conftest.py                    #   Shared pytest fixtures (SparkSession)
+│   └── test_transform.py              #   Unit tests for bronze transform
+│
+├── dbt/
+│   ├── dbt_project.yml                #   dbt project config (DuckDB adapter)
+│   ├── profiles.yml                   #   DuckDB profile (S3/MinIO + postgres attach)
+│   ├── macros/
+│   │   └── generate_schema_name.sql   #   Custom schema-naming macro
+│   ├── seeds/
+│   │   └── seed_bronze_sample.csv     #   Sample bronze rows for local/dev seeding
+│   └── models/
+│       ├── staging/
+│       │   └── stg_tiktok_posts.sql   #   Reads bronze Delta via DuckDB
+│       ├── silver/
+│       │   ├── silver_tiktok_posts.sql#   Deduped, typed, flattened posts
+│       │   ├── silver_rejects.sql     #   Quarantined bad rows
+│       │   └── schema.yml             #   Silver tests & column docs
+│       └── gold/
+│           ├── daily_hashtag_trends.sql
+│           ├── top_creators.sql
+│           ├── post_engagement_daily.sql
+│           └── schema.yml             #   Gold tests & column docs
+│
+└── airflow/
+    ├── Dockerfile                     #   Airflow standalone image
+    └── dags/
+        └── medallion_hourly.py        #   Hourly DAG: dbt run -> dbt test (paused by default)
 ```
 
 ---
@@ -331,6 +365,27 @@ python main.py crawler --mode full --keyword "persib" -d elasticsearch -o tiktok
 python main.py crawler --mode full --keyword "persib" -d file -o ./output.json
 python main.py crawler --mode full --keyword "persib" -d std
 ```
+
+### Run the lakehouse (medallion pipeline)
+
+```bash
+# 1. Start the stack (skip ES/Kibana if RAM is tight)
+docker compose -f source/deployment/compose.yaml up -d zookeeper kafka minio minio-init postgres bronze airflow
+
+# 2. Feed it: crawl into Kafka
+cd source && python main.py crawler --mode full --keyword "persib" -d kafka -o tiktok.posts.raw && cd ..
+
+# 3. Bronze lands automatically (streaming, ~30s trigger). Transform to silver+gold:
+docker compose -f source/deployment/compose.yaml exec airflow airflow dags test medallion_hourly
+
+# 4. Inspect the results
+docker exec postgres psql -U gold -d gold -c "select * from gold.daily_hashtag_trends order by total_engagement desc limit 10;"
+```
+
+- MinIO console: http://localhost:9001 (minioadmin/minioadmin) — browse bronze Delta + silver Parquet
+- Airflow UI: http://localhost:8080 (admin/admin) — `medallion_hourly` DAG
+
+The `medallion_hourly` DAG is paused by default (no example DAGs loaded, but schedules don't run until unpaused). The `dags test` command above runs a single manual pass regardless of pause state. To let it run hourly, unpause it: `docker compose -f source/deployment/compose.yaml exec airflow airflow dags unpause medallion_hourly`.
 
 ---
 
