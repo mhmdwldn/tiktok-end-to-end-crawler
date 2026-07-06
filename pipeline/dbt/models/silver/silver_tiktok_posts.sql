@@ -40,15 +40,16 @@ with parsed as (
             try_cast(json_extract_string(raw_json, '$.play_count') as bigint),
             try_cast(json_extract_string(raw_json, '$.stats.play_count') as bigint)
         )                                                                                as play_count,
-        ingested_at
+        ingested_at,
+        kafka_offset
     from {{ ref('stg_tiktok_posts') }}
     where json_valid(raw_json)
 
 )
 
 select
-    *,
+    * exclude (kafka_offset),
     coalesce(cast(created_at as date), cast(ingested_at as date)) as post_date
 from parsed
 where video_id is not null
-qualify row_number() over (partition by video_id order by ingested_at desc) = 1
+qualify row_number() over (partition by video_id order by ingested_at desc, kafka_offset desc) = 1
